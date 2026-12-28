@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src https://api.tidesandcurrents.noaa.gov https://marine-api.open-meteo.com https://api.open-meteo.com https://api.waterdata.usgs.gov https://geocoding-api.open-meteo.com https://api.zippopotam.us; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Driftglass</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #01030a; overflow: hidden; }
+  #gl { touch-action: none; }
+  canvas { position: fixed; inset: 0; width: 100vw; height: 100vh; height: 100dvh; display: block; }
+  body.idle { cursor: none; }
+  body.idle.panel-open, body.idle.modal-open { cursor: default; }
+  #info, #credit, #note { position: fixed; margin: 0; font-family: Menlo, "SF Mono", Monaco, Consolas, "DejaVu Sans Mono", monospace; color: rgba(205, 225, 255, 0.62); white-space: pre; pointer-events: none; }
+  #info { left: 0; top: 0; line-height: 1.45; letter-spacing: 0.04em; text-shadow: 0 0 12px rgba(0, 0, 0, 0.9); }
+  #info svg { overflow: visible; flex: none; }  #info svg.block { display: block; margin: 0.7em 0 0.5em; }
+  #info svg text.cap { letter-spacing: 0.04em !important; }  #info svg text { font-family: inherit; letter-spacing: 0; white-space: pre; }
+  #info .r { display: flex; align-items: center; margin: 0.16em 0; }  #info .l { width: 4.7em; flex: none; }
+  #info .l, #info .lo, #info .stat { color: rgba(205, 225, 255, 0.46); }  #info .md { color: rgba(222, 235, 255, 0.76); }  #info .hi { color: rgba(235, 245, 255, 0.93); }
+  #info .r.named { margin-top: 0.4em; }  #info .r.named .l { line-height: 1.2; }  #info svg.block { transition: filter 0.2s; }  #info svg.block.hot { filter: brightness(1.35); }
+  #info .two { margin-left: 0.95em; }  #info .r svg + div:not(.two) { margin-left: 0.7em; }  #info .stat { margin-top: 0.7em; }
+  #info b { color: rgba(235, 245, 255, 0.9); font-weight: normal; letter-spacing: 0.22em; }
+  #credit { right: 14px; bottom: 10px; font-size: 10px; color: rgba(190, 210, 240, 0.3); pointer-events: auto; transition: opacity 2s; }
+  body.idle:not(.panel-open) #credit { opacity: 0; transition: opacity 4s 12s; }   /* shown at the start and whenever the mouse moves */
+  #credit a { color: inherit; text-decoration: none; border-bottom: 1px dotted rgba(190, 210, 240, 0.3); }
+  #panel { position: fixed; right: 22px; top: 22px; width: 360px; max-width: calc(100vw - 80px); padding: 16px 18px 12px; border-radius: 14px; z-index: 5;
+    font: 12px/1.4 Menlo, "SF Mono", Monaco, Consolas, monospace; color: rgba(225, 238, 255, 0.9);
+    background: rgba(12, 20, 34, 0.72); border: 1px solid rgba(160, 200, 255, 0.22);
+    -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); box-shadow: 0 12px 40px rgba(0, 0, 0, 0.45); cursor: default; }
+  #panel[hidden] { display: none; }
+  #panel .row { display: flex; align-items: center; gap: 10px; margin-bottom: 11px; }
+  #panel .row > span { width: 54px; letter-spacing: 0.14em; font-size: 10px; opacity: 0.65; text-transform: uppercase; }
+  #panel .opts { display: flex; flex-wrap: wrap; gap: 5px; flex: 1; }
+  #panel button { font: inherit; color: inherit; background: rgba(160, 200, 255, 0.08); border: 1px solid rgba(160, 200, 255, 0.2);
+    border-radius: 7px; padding: 4px 9px; cursor: pointer; }
+  #panel #pX { position: absolute; top: 8px; right: 8px; width: 26px; height: 26px; padding: 0; border-radius: 50%; font-size: 17px; line-height: 1; }
+  #panel #pX:hover { background: rgba(150, 205, 255, 0.85); color: #06121f; }
+  #panel .row:first-of-type { padding-right: 30px; }
+  #panel button.on { background: rgba(150, 205, 255, 0.85); color: #06121f; border-color: transparent; }
+  #panel input[type=range] { flex: 1; accent-color: #9ccdff; }
+  #panel output { width: 44px; text-align: right; }
+  #panel input[type=text] { font: inherit; color: inherit; width: 82px; background: rgba(160, 200, 255, 0.08); border: 1px solid rgba(160, 200, 255, 0.2); border-radius: 7px; padding: 4px 7px; outline: none; }
+  #panel input.wide { width: 168px; }  #pByHand[hidden] { display: none; }  #pWhere { width: 100%; font-size: 11px; opacity: 0.7; }  #pWhere:empty, #pOthers:empty { display: none; }  #pOthers button { font-size: 11px; }
+  #panel input[type=text].bad { border-color: #ff8a7a; }
+  #panel { max-height: calc(100vh - 44px); overflow-y: auto; }
+  #panel .hint { font-size: 10px; opacity: 0.5; letter-spacing: 0.06em; }
+  #gear { position: fixed; right: 22px; top: 22px; z-index: 4; font: 11px Menlo, Monaco, Consolas, monospace; letter-spacing: 0.16em;
+    color: rgba(190, 212, 240, 0.5); background: rgba(6, 12, 22, 0.5); border: 1px solid rgba(160, 200, 255, 0.1);
+    border-radius: 8px; padding: 6px 11px; cursor: pointer; transition: opacity 0.4s; }
+  #gear:hover { color: rgba(225, 238, 255, 0.9); }
+  body.idle #gear { opacity: 0; pointer-events: none; }
+  #info .r.hot .l, #info .r.hot .md, #info .r.hot .lo { color: rgba(235, 245, 255, 0.95); }
+  #modal { position: fixed; inset: 0; z-index: 6; display: flex; align-items: center; justify-content: center; background: rgba(1, 5, 12, 0.5); cursor: default; }  #modal[hidden] { display: none; }
+  #modal > div { position: relative; box-sizing: border-box; width: 700px; max-width: calc(100vw - 32px); max-height: calc(100vh - 40px); overflow-y: auto; padding: 22px 28px 16px; border-radius: 16px;
+    font: 13px/1.55 Menlo, "SF Mono", Monaco, Consolas, "DejaVu Sans Mono", monospace; color: rgba(222, 235, 255, 0.78); background: rgba(7, 15, 28, 0.9); border: 1px solid rgba(160, 200, 255, 0.18); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); box-shadow: 0 18px 60px rgba(0, 0, 0, 0.55); }
+  #modal canvas { position: static; inset: auto; flex: none; }  #modal h2 { margin: 0 0 14px; font: inherit; letter-spacing: 0.22em; text-transform: uppercase; color: rgba(235, 245, 255, 0.92); }  #modal h3 { margin: 18px 0 8px; font: inherit; font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; color: rgba(205, 225, 255, 0.46); }
+  #modal .hi { color: rgba(238, 246, 255, 0.95); }  #modal .lo, #modal .l, #modal .fine { color: rgba(205, 225, 255, 0.55); }  #modal .fine { font-size: 11px; line-height: 1.5; margin: 10px 0 0; }
+  #modal .big { font-size: 24px; line-height: 1.3; color: rgba(238, 246, 255, 0.96); margin-bottom: 8px; }  #modal .big small { font-size: 13px; color: rgba(222, 235, 255, 0.7); }
+  #modal .f { display: flex; padding: 1.5px 0; }  #modal .f .l { width: 92px; flex: none; }  #modal .mtop { display: flex; gap: 28px; align-items: center; flex-wrap: wrap; }  #modal .side { flex: 1; min-width: 250px; }
+  #modal .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; }  #modal .card { text-align: center; padding: 10px 6px; border-radius: 10px; background: rgba(160, 200, 255, 0.05); font-size: 12px; }  #modal .card svg { display: block; margin: 0 auto 6px; }
+  #modal .nights { display: grid; grid-template-columns: repeat(14, 1fr); gap: 8px 2px; font-size: 10px; text-align: center; color: rgba(205, 225, 255, 0.5); }  #modal .nights svg { display: block; margin: 0 auto 2px; }  #modal .nights span { white-space: nowrap; }  #modal .nights .on { color: rgba(238, 246, 255, 0.95); }
+  #modal .rtop { display: grid; grid-template-columns: 1.15fr 1fr; gap: 6px 26px; align-items: center; }  #modal .tabs { display: flex; gap: 6px; align-items: center; margin: 16px 0 6px; }  #modal .read { margin-left: auto; font-size: 12px; }
+  #modal button { font: inherit; font-size: 12px; color: inherit; background: rgba(160, 200, 255, 0.07); border: 1px solid rgba(160, 200, 255, 0.18); border-radius: 7px; padding: 4px 10px; cursor: pointer; }  #modal button.on { background: rgba(150, 205, 255, 0.85); color: #06121f; border-color: transparent; }
+  #modal #modalX { position: absolute; top: 14px; right: 14px; width: 28px; height: 28px; padding: 0; border-radius: 50%; font-size: 17px; line-height: 1; }  #modal .chart { width: 100%; display: block; cursor: crosshair; }  #modal .chart text { font-family: inherit; }  #modal .hold { min-height: 236px; }  #modal .facts { margin-top: 12px; }
+  @media (max-width: 640px) { #modal .rtop { grid-template-columns: 1fr; }  #modal .nights { grid-template-columns: repeat(7, 1fr); } }
+  #bar { position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 4; display: flex; align-items: center; gap: 14px; padding: 7px 14px; border-radius: 11px; white-space: nowrap; max-width: calc(100vw - 28px);
+    font: 11px Menlo, Monaco, Consolas, monospace; color: rgba(190, 212, 240, 0.5); background: rgba(6, 12, 22, 0.55); border: 1px solid rgba(160, 200, 255, 0.08); opacity: 0; pointer-events: none; transition: opacity 0.6s; cursor: default; }
+  body.near #bar { opacity: 1; pointer-events: auto; transition: opacity 0.25s; }  body.modal-open #bar { opacity: 0; pointer-events: none; }
+  #bar[hidden] { display: none; }
+  #bar button { font: inherit; color: inherit; background: none; border: 0; padding: 3px 2px; cursor: pointer; min-width: 7.6em; text-align: left; }  #bar #bInfo { min-width: 8.8em; }  #bar button:hover { color: rgba(225, 238, 255, 0.9); }
+  #bar label { display: flex; align-items: center; gap: 8px; color: inherit; }  #bar label:hover { color: rgba(225, 238, 255, 0.8); }
+  #bar input { width: 84px; height: 14px; margin: 0; background: none; -webkit-appearance: none; appearance: none; cursor: pointer; }  #bar input:disabled { opacity: 0.35; }
+  #bar input::-webkit-slider-runnable-track { height: 2px; border-radius: 1px; background: rgba(150, 185, 225, 0.22); }  #bar input::-moz-range-track { height: 2px; border-radius: 1px; background: rgba(150, 185, 225, 0.22); }
+  #bar input::-webkit-slider-thumb { -webkit-appearance: none; width: 10px; height: 10px; margin-top: -4px; border-radius: 50%; background: rgb(94, 122, 156); }  #bar input::-moz-range-thumb { width: 10px; height: 10px; border: 0; border-radius: 50%; background: rgb(94, 122, 156); }
+  #bar input:hover::-webkit-slider-thumb { background: rgb(140, 172, 210); }  #bar input:hover::-moz-range-thumb { background: rgb(140, 172, 210); }
+  #bar input:focus-visible, #bar button:focus-visible { outline: 1px solid rgba(150, 185, 225, 0.4); outline-offset: 3px; border-radius: 4px; }  #bar input:focus:not(:focus-visible) { outline: none; }  #bar u { width: 1px; height: 15px; background: rgba(160, 200, 255, 0.2); }
+  .drag { position: fixed; z-index: 3; box-sizing: border-box; border: 1px dashed transparent; border-radius: 10px; transition: border-color 0.3s; cursor: move; touch-action: none; }
+  .drag:hover { border-color: rgba(160, 205, 255, 0.3); }  body.panel-open .drag { border-color: rgba(160, 205, 255, 0.55); }  .drag i { opacity: 0; transition: opacity 0.3s; }  .drag:hover i { opacity: 0.6; }  body.panel-open .drag i { opacity: 1; }
+  body.idle .drag { opacity: 0; }
+  .drag b { position: absolute; width: 26px; height: 26px; cursor: nwse-resize; touch-action: none; opacity: 0; transition: opacity 0.3s; }
+  .drag .se { right: -7px; bottom: -7px; }  .drag .nw { left: -7px; top: -7px; transform: rotate(180deg); }  .drag .ne { right: -7px; top: -7px; transform: rotate(-90deg); cursor: nesw-resize; }  .drag .sw { left: -7px; bottom: -7px; transform: rotate(90deg); cursor: nesw-resize; }
+  .drag b::after { content: ''; position: absolute; right: 7px; bottom: 7px; width: 11px; height: 11px; border: solid rgba(150, 185, 225, 0.6); border-width: 0 2px 2px 0; border-bottom-right-radius: 9px; }
+  .drag:hover b, .drag.sizing b, body.panel-open .drag b { opacity: 1; }  .drag b:hover::after { border-color: rgba(205, 228, 255, 0.95); }
+  .drag[hidden] { display: none; }
+  .drag i { position: absolute; left: 8px; top: -18px; font: 10px Menlo, Monaco, Consolas, monospace; letter-spacing: 0.16em; color: rgba(190, 220, 255, 0.8); font-style: normal; text-transform: uppercase; }
+  @media (max-width: 760px) { #bar { display: none; }  #credit { right: auto; left: 22px; bottom: auto; top: 44px; max-width: calc(100vw - 150px); white-space: normal; line-height: 1.7; }  #panel { max-width: calc(100vw - 64px); right: 14px; top: 14px; max-height: calc(100dvh - 60px); } }      /* a phone */
+  @media (pointer: coarse) { #panel input[type=text] { font-size: 16px; }  #panel button { padding: 7px 11px; }  #panel #pX { width: 34px; height: 34px; } }
+  #note { left: 22px; top: 18px; font-size: 12px; letter-spacing: 0.3em; opacity: 0; transition: opacity 0.8s; }
+</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<pre id="info"></pre>
+<div id="note"></div>
+<div class="drag" id="dragClock" hidden><i>clock</i><b class="nw" title="Drag to resize; double-click for the usual size"></b><b class="ne" title="Drag to resize; double-click for the usual size"></b><b class="sw" title="Drag to resize; double-click for the usual size"></b><b class="se" title="Drag to resize; double-click for the usual size"></b></div>
+<div class="drag" id="dragInfo" hidden><i>almanac</i><b class="nw" title="Drag to resize; double-click for the usual size"></b><b class="ne" title="Drag to resize; double-click for the usual size"></b><b class="sw" title="Drag to resize; double-click for the usual size"></b><b class="se" title="Drag to resize; double-click for the usual size"></b></div>
+<button id="gear" hidden>SETTINGS</button>
+<div id="modal" hidden><div role="dialog" aria-modal="true" aria-labelledby="modalTitle"><button id="modalX" title="Close (Esc)" aria-label="Close">&times;</button><h2 id="modalTitle"></h2><div id="modalBody"></div></div></div>
+<div id="bar" hidden><button id="bClock">hide clock</button><label>brightness<input id="bClockB" type="range" min="20" max="160" step="5" aria-label="Clock brightness"></label><u></u><button id="bInfo" title="also the A key">hide almanac</button><label>brightness<input id="bInfoB" type="range" min="20" max="160" step="5" aria-label="Almanac brightness"></label><u></u><label>scene brightness<input id="bBright" type="range" min="20" max="100" step="5" aria-label="Scene brightness"></label></div>
+<div id="panel" hidden>
+  <button id="pX" title="Close settings" aria-label="Close settings">&times;</button>
+  <div class="row"><span>Scene</span><div class="opts" id="pScene"></div></div>
+  <div class="row"><span>Theme</span><div class="opts" id="pTheme"></div></div>
+  <div class="row"><span>Lines</span><div class="opts" id="pShow"></div></div>
+  <div class="row"><span>Place</span><div class="opts"><input id="p_find" class="wide" type="text" placeholder="ZIP, or city and state" title="ZIP code, or city and state" autocomplete="off" spellcheck="false" maxlength="80"><button id="pFind">find</button><button id="pHand" title="Enter latitude, longitude and tide station yourself">by hand</button><div id="pWhere"></div><div id="pOthers" class="opts"></div></div></div>
+  <div class="row" id="pByHand" hidden><span></span><div class="opts"><input id="p_lat" type="text" inputmode="decimal" placeholder="latitude" title="latitude"><input id="p_lon" type="text" inputmode="decimal" placeholder="longitude" title="longitude"><input id="p_station" type="text" placeholder="tide station" title="NOAA tide station id"></div></div>
+  <div class="row"><span>River</span><div class="opts"><input id="p_river" class="wide" type="text" inputmode="numeric" placeholder="USGS gauge number (optional)" title="USGS river gauge number, 8 to 15 digits; blank for none"></div></div>
+  <div class="row"><span>Light</span><div class="opts" id="pWorld"></div></div>
+  <div class="row"><span>Dim</span><div class="opts" id="pDim"></div></div>
+  <div class="row"><span>Dim to</span><input id="pDimL" type="range" min="10" max="100" step="5"><output id="pDimV"></output></div>
+  <div class="row"><span>Frames</span><div class="opts" id="pFps"></div></div>
+  <div class="row"><span>Speed</span><input id="pSpeed" type="range" min="25" max="200" step="5"><output id="pSpeedV"></output></div>
+  <div class="row"><span title="Whale watch: how often the whales do something">Whales</span><input id="pAct" type="range" min="0" max="100" step="5"><output id="pActV"></output></div>
+  <div class="row"><span>Show</span><div class="opts" id="pBlocks"></div><div class="opts" id="pLayout"></div></div>
+  <div class="row"><span>Clock</span><input id="pClock" type="range" min="40" max="250" step="5"><output id="pClockV"></output></div>
+  <div class="row"><span>Almanac</span><input id="pInfoS" type="range" min="50" max="250" step="5"><output id="pInfoSV"></output></div>
+  <div class="row"><span></span><div class="opts"><button id="pClose">close</button></div></div>
+  <div class="hint">Drag the clock or the almanac to move it, any time the mouse is in use.<br>O or Esc closes &nbsp; A almanac &nbsp; T theme &nbsp; + / - clock size &nbsp; [ / ] speed</div>
+</div>
+<div id="credit">inspired by <a href="https://ascii-reef.github.io/" rel="noopener noreferrer">ASCII Reef</a> and <a href="https://horizonx.so/explore/kurage-dashboard" rel="noopener noreferrer">Kurage Dashboard</a></div>
+<script>
+/* Driftglass: living sea scenes rendered as text.
+   Each scene is drawn as smooth shapes (2D canvas, plus a 3D mesh for the shark) into a small
+   off-screen image; a WebGL pass then turns every character cell of the screen into a glyph,
+   choosing line characters along edges and density characters elsewhere.
+
+   Scenes: bloom (jellyfish), shark, whale, dolphins, surface (whale watching), mantas (rays).  ?scene=NAME|cycle|random   keys: 1 to 6, S = next
+   Speed: ?speed=PERCENT (25 to 200, default 60; keys [ and ])   Whale-watch activity: ?activity=PERCENT (0 calm to 100 busy, default 60)
+   Blocks: ?clockon=0  ?infoon=0  ?infosize=PERCENT  ?clockpos= / ?infopos= (tl tc tr c bl bc br, or x,y from 0 to 1)
+   Themes: ?theme=dark|ocean (key T)   Clock size: ?clocksize=PERCENT (keys + and -)   O opens settings
+   Panel lines: ?show=sun,tide,sea,moon,year   Place: ?lat=  ?lon=  ?station=NOAA_ID  ?river=USGS_NUMBER   Brightness: ?clockbright=20..160  ?infobright=20..160 (almanac)  ?bright=20..100 (all)
+   Real sky and tide: ?world=0 to switch off   Night dimming: ?dim=off|sunset|22-06  ?dimlevel=PERCENT
+   Options: ?every=MIN (cycle period)  ?hud=0  ?clock=12  ?rows=N (text rows; more = finer)
+            ?fps=N (default 30; 60 is smoother and costs about twice as much)  ?credit=0 */
+(function () {
+'use strict';
